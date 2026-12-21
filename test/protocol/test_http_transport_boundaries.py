@@ -230,7 +230,13 @@ async def test_legacy_get_sse_exists_only_inside_the_opt_in_adapter():
     response_started = anyio.Event()
     messages: list[dict] = []
 
+    request_sent = False
+
     async def receive() -> dict:
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
         await response_started.wait()
         return {"type": "http.disconnect"}
 
@@ -256,8 +262,9 @@ async def test_legacy_get_sse_exists_only_inside_the_opt_in_adapter():
         "server": ("127.0.0.1", 3000),
     }
 
-    async with app.run():
-        await app.handle_request(scope, receive, send)
+    with anyio.fail_after(5):
+        async with app.run():
+            await app.handle_request(scope, receive, send)
 
     response_start = next(
         message for message in messages if message["type"] == "http.response.start"
