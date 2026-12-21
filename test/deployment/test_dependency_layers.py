@@ -46,21 +46,22 @@ REQUIRED_CI_TOOLS = {
     "ruff",
 }
 SECURE_RUNTIME_FLOORS = {
-    "aiohttp>=3.14.3",
+    "aiohttp>=3.14.4",
     "aiomysql>=0.3.0",
     "click>=8.3.3",
     "cryptography>=50.0.0",
     "filelock>=3.20.3,<4.0.0",
+    "mcp>=2.2.0,<2.3.0",
     "orjson>=3.11.6",
     "pyarrow>=23.0.1",
     "Pygments>=2.20.0",
-    "PyJWT>=2.13.0",
+    "PyJWT>=2.15.0",
     "python-dotenv>=1.2.2",
     "python-multipart>=0.0.31",
     "requests>=2.33.0",
-    "sqlparse>=0.5.4",
+    "sqlparse>=0.6.0",
     "starlette>=1.3.1",
-    "urllib3>=2.7.0,<3.0.0",
+    "urllib3>=2.8.0,<3.0.0",
 }
 
 

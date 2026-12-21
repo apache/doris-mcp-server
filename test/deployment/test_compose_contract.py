@@ -265,7 +265,7 @@ def test_image_healthcheck_uses_liveness_on_the_real_listener() -> None:
 def test_container_dependency_manifest_uses_mcp_sdk_v2() -> None:
     requirements = REQUIREMENTS_PATH.read_text(encoding="utf-8").splitlines()
 
-    assert "mcp>=2.0.0,<2.3.0" in requirements
+    assert "mcp>=2.2.0,<2.3.0" in requirements
     assert "mcp>=1.8.0,<2.0.0" not in requirements
 
 
