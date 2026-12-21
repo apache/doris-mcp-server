@@ -69,6 +69,10 @@ under **Unreleased** until a new version is selected and published.
 
 ### Fixed
 
+- Raised the minimum versions required by the wheel and `requirements.txt`
+  to MCP 2.2.0, aiohttp 3.14.4, PyJWT 2.15.0, sqlparse 0.6.0, and urllib3
+  2.8.0. These constraints prevent pip from retaining older versions that
+  lack security fixes already present in `uv.lock`.
 - Preserved fail-closed distribution provenance across version parsing,
   brandless FE/BE component fallback, and certification evidence validation,
   preventing unknown or mismatched brands from inheriting Apache Doris

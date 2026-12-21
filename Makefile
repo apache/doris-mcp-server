@@ -125,9 +125,9 @@ lock:
 outdated:
 	uv tree --outdated
 
-# Export requirements.txt
+.PHONY: export-requirements
 export-requirements:
-	uv export --no-hashes > requirements.txt
+	uv run --no-project python generate_requirements.py
 
 # Show UV version and info
 info:
