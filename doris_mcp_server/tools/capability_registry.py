@@ -506,9 +506,15 @@ class CapabilityEvaluator:
                 )
             if probe.status is CapabilityProbeStatus.DEGRADED:
                 degraded = True
-                limitations.append(
-                    f"Probe {requirement_id} is degraded."
-                )
+                # Keep each probe ID in evidence_sources, but report the
+                # shared call-time limitation only once per MetricFlow tool.
+                if probe.reason_code in {
+                    "METRICFLOW_PROVIDER_REQUIRES_CALL_TIME_VALIDATION",
+                    "METRICFLOW_TARGET_REQUIRES_CALL_TIME_VALIDATION",
+                }:
+                    limitations.append("MetricFlow checks run at call time.")
+                else:
+                    limitations.append(f"Probe {requirement_id} is degraded.")
 
         if degraded and not variant.callable_when_degraded:
             return _CandidateFailure(
