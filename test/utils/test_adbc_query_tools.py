@@ -137,6 +137,31 @@ async def test_adbc_streams_to_row_limit_without_fetchall() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("return_format", ["dict", "pandas", "arrow"])
+async def test_adbc_preserves_duplicate_columns_with_existing_suffixes(
+    return_format: str,
+) -> None:
+    cursor = _StreamingCursor([(1, 2, 3, 4)])
+    cursor.description = tuple(
+        (name, "BIGINT") for name in ("id", "id", "id_2", "id")
+    )
+    tools = DorisADBCQueryTools(_manager())
+    tools.adbc_client = SimpleNamespace(cursor=lambda: cursor)
+
+    result = await tools._execute_query_with_adbc(
+        "SELECT 1 AS id, 2 AS id, 3 AS id_2, 4 AS id",
+        ResultLimits(max_rows=10, max_bytes=4096, timeout_seconds=5),
+        return_format,
+    )
+
+    data = result["result"]
+    assert data["column_names"] == ["id", "id_3", "id_2", "id_4"]
+    rows = data["data_preview" if return_format == "arrow" else "data"]
+    assert rows == [{"id": 1, "id_3": 2, "id_2": 3, "id_4": 4}]
+    assert result["result_bytes"] == len(b'[{"id":1,"id_3":2,"id_2":3,"id_4":4}]')
+
+
+@pytest.mark.asyncio
 async def test_adbc_streams_to_byte_limit() -> None:
     cursor = _StreamingCursor([(1, "x" * 180), (2, "y" * 180)])
     tools = DorisADBCQueryTools(_manager())
