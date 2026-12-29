@@ -167,6 +167,14 @@ CI 必须通过：
 2. **Tests：**Warnings-as-errors 全量测试与 Coverage Domain。
 3. **Build and wheel smoke：**sdist/wheel 与 Clean Install。
 4. **MCP 2026-07-28 conformance：**官方 Stateless Scenario。
+5. **Doris 4.1.3** 任务单独启动临时数据库，直接执行 `doris_catalog.get_table_size`
+   依赖的 SQL，再核对经 stdio 和 HTTP 调用该工具的结果。Tests 任务用模拟数据检查
+   每个子工具的参数校验和调用流程。新增子工具时需要同步补充单元测试。
+
+本地验证时，将 `DORIS_CI_PORT` 设为本机临时 Doris 4.1.3 容器的 MySQL 端口，运行
+`uv run pytest -v -W error --no-cov test/integration/test_doris_table_size.py`。
+测试使用容器的免密 root 账号创建和清理临时库与临时用户，查询时只使用有测试表
+SELECT 权限的临时用户。
 
 影响 Doris Execution 的变更应在 PR 中增加真实集群证据，但不能暴露 Credential 或
 Private Endpoint。

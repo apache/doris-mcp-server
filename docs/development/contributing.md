@@ -180,6 +180,16 @@ CI must pass:
 2. **Tests:** full warnings-as-errors suite and coverage domains.
 3. **Build and wheel smoke:** sdist/wheel plus clean installation.
 4. **MCP 2026-07-28 conformance:** official stateless scenario.
+5. **Doris 4.1.3** verifies the SQL used by `doris_catalog.get_table_size` and
+   compares the stdio and HTTP results with a direct query. Only this job starts
+   a disposable database. The Tests job checks every child's dispatch with
+   isolated dependencies. Add a unit case for each new child.
+
+For a local smoke test, set `DORIS_CI_PORT` to the MySQL port of a disposable
+Doris 4.1.3 container on localhost and run
+`uv run pytest -v -W error --no-cov test/integration/test_doris_table_size.py`.
+The fixture uses the container's passwordless root account to create and drop
+a temporary database and user. All checks run with table-level SELECT access.
 
 For changes that affect Doris execution, add real-cluster evidence in the PR
 without exposing credentials or private endpoints.

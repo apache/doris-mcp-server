@@ -54,7 +54,7 @@ def test_ci_runs_on_pull_requests_and_master_pushes_with_read_only_permissions()
 def test_ci_jobs_are_bounded_and_external_actions_are_commit_pinned():
     jobs = _workflow()["jobs"]
 
-    assert set(jobs) == {"quality", "test", "package", "conformance"}
+    assert set(jobs) == {"quality", "test", "package", "conformance", "doris"}
     for job in jobs.values():
         assert job["runs-on"] == "ubuntu-latest"
         assert int(job["timeout-minutes"]) <= 30
@@ -134,3 +134,25 @@ def test_coverage_contract_has_full_repository_and_domain_floors() -> None:
     assert pyproject["tool"]["coverage"]["report"]["fail_under"] == 55
     assert set(DOMAINS) == {"protocol", "authentication", "core_managers"}
     assert {domain.minimum for domain in DOMAINS.values()} == {80.0}
+
+
+def test_doris_job_is_independent_and_only_runs_the_table_size_smoke():
+    jobs = _workflow()["jobs"]
+    job = jobs["doris"]
+    assert "needs" not in job
+    assert all("services" not in other for key, other in jobs.items() if key != "doris")
+    service = job["services"]["doris"]
+    assert re.fullmatch(
+        r"apache/doris:all-in-one-4\.1\.3@sha256:[0-9a-f]{64}", service["image"]
+    )
+    assert service["ports"] == ["127.0.0.1::9030"]
+    for candidate in jobs.values():
+        assert [
+            step["with"]["python-version"]
+            for step in candidate["steps"]
+            if step.get("uses", "").startswith("actions/setup-python@")
+        ] == ["3.12"]
+    smoke = job["steps"][-1]
+    assert smoke["env"]["DORIS_CI_PORT"] == "${{ job.services.doris.ports[9030] }}"
+    assert "--no-cov" in smoke["run"]
+    assert smoke["run"].strip().endswith("test/integration/test_doris_table_size.py")
