@@ -143,7 +143,7 @@ def test_doris_job_is_independent_and_only_runs_the_table_size_smoke():
     assert all("services" not in other for key, other in jobs.items() if key != "doris")
     service = job["services"]["doris"]
     assert re.fullmatch(
-        r"apache/doris:all-in-one-4\.1\.3@sha256:[0-9a-f]{64}", service["image"]
+        r"apache/doris:all-in-one-4\.1\.5@sha256:[0-9a-f]{64}", service["image"]
     )
     assert service["ports"] == ["127.0.0.1::9030"]
     for candidate in jobs.values():

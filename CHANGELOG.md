@@ -27,7 +27,7 @@ under **Unreleased** until a new version is selected and published.
 
 ### Added
 
-- Added unit checks for each built-in child and a separate Doris 4.1.3 CI job
+- Added unit checks for each built-in child and a separate Doris 4.1.5 CI job
   checking the table size SQL contract and MCP responses over stdio and HTTP.
 
 - Added an explicit Dify 1.16.1 compatibility profile for MCP `2025-06-18`

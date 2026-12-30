@@ -97,12 +97,12 @@ jobs:
             "$RUNNER_TEMP/coverage.json"
 
   doris:
-    name: Doris 4.1.3 / table size
+    name: Doris 4.1.5 / table size
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
       doris:
-        image: apache/doris:all-in-one-4.1.3@sha256:82a5cabc7900ebcd3d080412d636c0cebd6602799fffe2605c652b2ea7d42609
+        image: apache/doris:all-in-one-4.1.5@sha256:7c9c0348659d3229c667246926bb8cc72d0593cef9945126c5cf8fda92fcebab
         ports:
           - "127.0.0.1::9030"
         env:

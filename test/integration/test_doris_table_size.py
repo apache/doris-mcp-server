@@ -55,7 +55,7 @@ def reader() -> Iterator[RealDorisSettings]:
         with admin.cursor() as cursor:
             cursor.execute("SELECT @@version_comment")
             version = cursor.fetchone()[0]
-            assert "4.1.3" in version, version
+            assert "4.1.5" in version, version
             print(f"Doris version: {version}")
             cursor.execute(f"CREATE DATABASE {database}")
             try:
