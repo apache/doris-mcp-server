@@ -27,6 +27,11 @@ under **Unreleased** until a new version is selected and published.
 
 ### Added
 
+- Added a ready-made Claude Code plugin (`deploy/claude-code-plugin/`) and
+  systemd service, environment, logrotate, and read-only Doris SQL grant
+  templates (`deploy/systemd/`), with matching English and Simplified Chinese
+  documentation in `docs/integrations/hosts*.md` and
+  `docs/operations/deployment*.md`.
 - Added an explicit Dify 1.16.1 compatibility profile for MCP `2025-06-18`
   through the default-off `/mcp/legacy` endpoint, with initialize, stateless
   tool-discovery, and tool-call regression coverage.

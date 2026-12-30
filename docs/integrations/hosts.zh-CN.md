@@ -147,6 +147,43 @@ Authorization: Bearer <token>
 
 不能把凭据放 URL。远程访问需要 HTTPS 与已校验 Host/Origin/Proxy Policy。
 
+## Claude Code 集成方案
+
+Claude Code 可通过本机回环 Streamable HTTP（配合 Bearer Token 认证）连接
+`doris-mcp-server`，也可直接使用仓库提供的即用型插件目录
+`deploy/claude-code-plugin/`。
+
+### 方式 1：使用 Claude CLI 注册
+
+先以本机服务方式启动 `doris-mcp-server`（参见
+[systemd 服务部署](../operations/deployment.zh-CN.md#systemd-服务部署)），
+导出服务端配置的 Token 后注册：
+
+```bash
+export DORIS_MCP_TOKEN='<your-generated-token>'
+claude mcp add --transport http doris http://127.0.0.1:3000/mcp \
+  --header "Authorization: Bearer ${DORIS_MCP_TOKEN}"
+```
+
+### 方式 2：使用即用型 Claude Code 插件
+
+直接从仓库加载插件：
+
+```bash
+export DORIS_MCP_TOKEN='<your-generated-token>'
+claude --plugin-dir ./deploy/claude-code-plugin
+```
+
+插件包含面向 `http://127.0.0.1:3000/mcp` 预配置的 `.claude-plugin/plugin.json`
+与 `.mcp.json`，以及用于单用户本地 `stdio` 会话的 `.mcp.stdio.json`。详见
+[deploy/claude-code-plugin/README.md](../../deploy/claude-code-plugin/README.md)。
+
+### 自建 Apache Doris 与 VeloDB
+
+自建 Apache Doris 与 VeloDB 均提供标准的 Doris FE MySQL 协议端点（默认端口
+`9030`）。只需将 `DORIS_HOST` 和 `DORIS_PORT` 指向自建 FE 或 VeloDB 地址并
+配置只读 `mcp_reader` 账号即可，无需单独的 Connector 分支。
+
 ## 协议端点兼容性
 
 应根据 Host 实现的 MCP 协议选择端点，不能依赖自动降级，也不能把旧初始化请求

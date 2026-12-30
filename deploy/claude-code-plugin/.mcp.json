@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "doris": {
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer ${DORIS_MCP_TOKEN}"
+      }
+    }
+  }
+}

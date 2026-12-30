@@ -1,0 +1,19 @@
+{
+  "name": "doris-mcp-server",
+  "version": "1.0.0",
+  "description": "Connect Claude Code to self-hosted Apache Doris or VeloDB clusters over read-only MCP 2026-07-28 (Streamable HTTP on loopback with bearer token authentication).",
+  "author": {
+    "name": "Apache Doris Community",
+    "url": "https://github.com/apache/doris-mcp-server"
+  },
+  "repository": "https://github.com/apache/doris-mcp-server",
+  "license": "Apache-2.0",
+  "keywords": [
+    "apache-doris",
+    "doris",
+    "velodb",
+    "mcp",
+    "analytics",
+    "sql"
+  ]
+}

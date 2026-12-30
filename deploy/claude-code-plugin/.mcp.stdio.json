@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "doris": {
+      "command": "doris-mcp-server",
+      "args": ["--transport", "stdio"],
+      "env": {
+        "DORIS_HOST": "${DORIS_HOST}",
+        "DORIS_PORT": "${DORIS_PORT:-9030}",
+        "DORIS_USER": "${DORIS_USER:-mcp_reader}",
+        "DORIS_PASSWORD": "${DORIS_PASSWORD}",
+        "DORIS_DATABASE": "${DORIS_DATABASE:-information_schema}",
+        "MCP_TOOL_EXPOSURE_MODE": "hierarchical"
+      }
+    }
+  }
+}
