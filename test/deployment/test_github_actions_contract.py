@@ -136,7 +136,7 @@ def test_coverage_contract_has_full_repository_and_domain_floors() -> None:
     assert {domain.minimum for domain in DOMAINS.values()} == {80.0}
 
 
-def test_doris_job_is_independent_and_only_runs_the_table_size_smoke():
+def test_doris_job_uses_one_service_for_sql_and_both_http_endpoints():
     jobs = _workflow()["jobs"]
     job = jobs["doris"]
     assert "needs" not in job
@@ -145,14 +145,18 @@ def test_doris_job_is_independent_and_only_runs_the_table_size_smoke():
     assert re.fullmatch(
         r"apache/doris:all-in-one-4\.1\.5@sha256:[0-9a-f]{64}", service["image"]
     )
-    assert service["ports"] == ["127.0.0.1::9030"]
+    assert service["ports"] == [f"127.0.0.1::{port}" for port in (9030, 8030, 8040)]
     for candidate in jobs.values():
         assert [
             step["with"]["python-version"]
             for step in candidate["steps"]
             if step.get("uses", "").startswith("actions/setup-python@")
         ] == ["3.12"]
-    smoke = job["steps"][-1]
+    smoke = job["steps"][-2]
     assert smoke["env"]["DORIS_CI_PORT"] == "${{ job.services.doris.ports[9030] }}"
     assert "--no-cov" in smoke["run"]
-    assert smoke["run"].strip().endswith("test/integration/test_doris_table_size.py")
+    assert smoke["run"].strip().endswith("test/integration/test_doris_single_node.py")
+    assert smoke["env"]["DORIS_REAL_FE_HTTP_PORT"] == "${{ job.services.doris.ports[8030] }}"
+    assert smoke["env"]["DORIS_REAL_BE_WEBSERVER_PORT"] == "${{ job.services.doris.ports[8040] }}"
+    assert "junit_duration_report=call" in smoke["run"]
+    assert "doris_timings.py" in job["steps"][-1]["run"]
