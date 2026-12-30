@@ -52,6 +52,25 @@ VIEWS = tuple(f"order_ids_{index:03}" for index in range(100))
 PROFILE_SQL = "SELECT SUM(id) AS total_id FROM orders"
 
 
+def _create_orders(cursor, ddl: str) -> None:
+    # The image can be healthy before the FE receives the first BE disk report.
+    deadline = time.monotonic() + 60
+    while True:
+        try:
+            cursor.execute(ddl)
+            return
+        except pymysql.err.OperationalError as exc:
+            if (
+                exc.args[0] != 1105
+                or "Failed to find enough backend" not in str(exc)
+                or "hdd disks count={}, ssd disk count={}" not in str(exc)
+                or time.monotonic() >= deadline
+            ):
+                raise
+            print("Waiting for the first BE disk report before creating orders")
+            time.sleep(1)
+
+
 @pytest.fixture(scope="module")
 def reader() -> Iterator[RealDorisSettings]:
     """Keep setup credentials out of both MCP transports."""
@@ -72,7 +91,9 @@ def reader() -> Iterator[RealDorisSettings]:
             cursor.execute(f"CREATE DATABASE {database}")
             try:
                 cursor.execute(f"USE {database}")
-                cursor.execute("""
+                _create_orders(
+                    cursor,
+                    """
                     CREATE TABLE orders (
                         id BIGINT NOT NULL,
                         title STRING NOT NULL COMMENT 'Order title',
@@ -86,7 +107,8 @@ def reader() -> Iterator[RealDorisSettings]:
                             PROPERTIES ("index_type"="hnsw","metric_type"="l2_distance","dim"="3")
                     ) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1
                     PROPERTIES ("replication_num"="1")
-                """)
+                """,
+                )
                 cursor.execute("""
                     INSERT INTO orders VALUES
                     (1, 'Apache Doris search', 'database', [0.1,0.2,0.3], '{"age":42}', NOW() - INTERVAL 1 DAY),

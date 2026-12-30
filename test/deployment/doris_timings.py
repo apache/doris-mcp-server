@@ -27,6 +27,9 @@ def main(path: str) -> None:
     contracts = 0.0
     print("### Doris single-node tests\n")
     print(f"pytest wall time including setup and teardown: {suite.attrib['time']} s\n")
+    if any(int(suite.attrib[k]) for k in ("failures", "errors", "skipped")):
+        print("Incomplete run. See the pytest log for failed or skipped cases.")
+        return
     for case in suite.iter("testcase"):
         elapsed = float(case.attrib["time"])
         if case.attrib["classname"].endswith(".TestContracts"):
