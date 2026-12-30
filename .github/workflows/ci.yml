@@ -143,7 +143,7 @@ jobs:
         if: always()
         run: |
           if [ -f "$RUNNER_TEMP/doris.xml" ]; then
-            python test/deployment/doris_timings.py "$RUNNER_TEMP/doris.xml" >> "$GITHUB_STEP_SUMMARY"
+            python test/deployment/doris_timings.py "$RUNNER_TEMP/doris.xml" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
   package:
