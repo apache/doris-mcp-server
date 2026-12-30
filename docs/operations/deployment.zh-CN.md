@@ -144,6 +144,81 @@ docker run --rm \
 - 只放通必需 FE MySQL、FE HTTP、BE HTTP、OAuth 与 Provider Egress；
 - 在 Proxy/Auth 边界完整前，不向全部接口发布端口。
 
+如果仅运行 `doris-mcp-server` 容器并连接外部自建 Doris 集群，可通过
+`--env-file /secure/path/doris-mcp.env` 传入指向 FE 的 `DORIS_HOST`，并挂载宿主机
+日志目录（`-v /var/log/doris-mcp-server:/app/logs`）。
+
+## systemd 服务部署
+
+仓库在 `deploy/systemd/` 下提供了可直接使用的模板：
+
+- `deploy/systemd/doris-mcp-server.service` — 加固后的 systemd Unit；
+- `deploy/systemd/doris-mcp-server.env.example` — 环境变量与 Token 模板；
+- `deploy/systemd/doris-mcp-server.logrotate` — 可选的系统级 `logrotate` 配置；
+- `deploy/systemd/doris-readonly-grants.sql` — 最小权限只读 Doris 授权脚本。
+
+### 服务用户与工作目录
+
+创建专用无登录系统用户与目录：
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin doris-mcp
+sudo install -d -o doris-mcp -g doris-mcp -m 0750 /var/lib/doris-mcp-server /var/log/doris-mcp-server
+sudo install -d -o root -g doris-mcp -m 0750 /etc/doris-mcp-server
+```
+
+默认情况下，`doris-mcp-server` 会在 `WorkingDirectory` 下写入 `logs/`。参考
+Unit 设置了 `WorkingDirectory=/var/lib/doris-mcp-server`、`StateDirectory=doris-mcp-server`、
+`LogsDirectory=doris-mcp-server` 以及
+`LOG_FILE_PATH=/var/log/doris-mcp-server/doris-mcp-server.log`，使运行状态保留在
+`/var/lib/doris-mcp-server`，同时将所有服务日志与审计日志统一写入
+`/var/log/doris-mcp-server/`。
+
+### 环境配置、Token 与 Doris 授权
+
+1. 使用 `deploy/systemd/doris-readonly-grants.sql` 创建只读 Doris 账号。
+2. 生成高熵密钥：
+
+```bash
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+3. 将 `deploy/systemd/doris-mcp-server.env.example` 复制到
+   `/etc/doris-mcp-server/doris-mcp-server.env`（`chmod 0640`、`chown root:doris-mcp`），
+   填写 `DORIS_HOST`、`DORIS_PASSWORD`、`TOKEN_ADMIN`（开启
+   `ENABLE_TOKEN_AUTH=true`）以及 `MCP_STATE_HANDLE_SECRET`。
+4. 安装并启动服务：
+
+```bash
+sudo cp deploy/systemd/doris-mcp-server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now doris-mcp-server
+```
+
+### 日志轮转
+
+`doris-mcp-server` 内置 `RotatingFileHandler`（`LOG_MAX_FILE_SIZE=10485760`、
+`LOG_BACKUP_COUNT=5`）以及 `LogCleanupManager`（`ENABLE_LOG_CLEANUP=true`、
+`LOG_MAX_AGE_DAYS=30`）自动轮转与清理日志。如果主机统一使用 `logrotate`，可将
+`deploy/systemd/doris-mcp-server.logrotate` 安装到
+`/etc/logrotate.d/doris-mcp-server`；其中使用 `copytruncate`，可在不重启服务的
+情况下保持文件描述符有效。
+
+### 健康检查（`/live` 与 `/ready`）
+
+两个探针职责分离：
+
+```bash
+# 进程/协议存活探针（HTTP 监听就绪即返回 200）
+curl --fail --silent --show-error http://127.0.0.1:3000/live
+
+# Doris 就绪探针（验证 Doris FE 连通性后再接入流量）
+curl --fail --silent --show-error http://127.0.0.1:3000/ready
+```
+
+执行 `systemctl start doris-mcp-server` 后应分别验证这两个端点，并将 `/ready`
+接入外部就绪检查或负载均衡探针。
+
 ## Reverse Proxy 与 TLS
 
 流量离开本机时：

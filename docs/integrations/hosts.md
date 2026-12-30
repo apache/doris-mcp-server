@@ -166,6 +166,45 @@ Authorization: Bearer <token>
 Do not put credentials in the URL. Remote access requires HTTPS and validated
 Host/Origin/proxy policy.
 
+## Claude Code recipe
+
+Claude Code supports `doris-mcp-server` over Streamable HTTP on loopback with
+bearer token authentication, or via a ready-made plugin bundle in
+`deploy/claude-code-plugin/`.
+
+### Option 1: Register with the Claude CLI
+
+Start `doris-mcp-server` as a local service (see
+[systemd service deployment](../operations/deployment.md#systemd-service-deployment)),
+export your configured token, and register the server:
+
+```bash
+export DORIS_MCP_TOKEN='<your-generated-token>'
+claude mcp add --transport http doris http://127.0.0.1:3000/mcp \
+  --header "Authorization: Bearer ${DORIS_MCP_TOKEN}"
+```
+
+### Option 2: Use the ready-made Claude Code plugin
+
+Load the checked-in plugin directly from the repository:
+
+```bash
+export DORIS_MCP_TOKEN='<your-generated-token>'
+claude --plugin-dir ./deploy/claude-code-plugin
+```
+
+The plugin includes `.claude-plugin/plugin.json` and `.mcp.json` preconfigured
+for `http://127.0.0.1:3000/mcp`, plus `.mcp.stdio.json` for single-user local
+`stdio` sessions. See
+[deploy/claude-code-plugin/README.md](../../deploy/claude-code-plugin/README.md).
+
+### Self-hosted Apache Doris and VeloDB
+
+Both self-hosted Apache Doris and VeloDB expose the same Doris FE MySQL
+protocol (`9030` by default). Point `DORIS_HOST` and `DORIS_PORT` at your
+self-hosted FE or VeloDB endpoint with a read-only `mcp_reader` account; no
+separate connector build is required.
+
 ## Protocol endpoint compatibility
 
 Choose the endpoint from the Host's implemented MCP protocol. Do not rely on

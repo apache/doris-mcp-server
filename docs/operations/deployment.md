@@ -153,6 +153,82 @@ Container requirements:
 - avoid publishing the port on all interfaces until the proxy/auth boundary is
   complete.
 
+To run only the `doris-mcp-server` container against an existing self-hosted
+Doris cluster, pass `--env-file /secure/path/doris-mcp.env` with `DORIS_HOST`
+set to your FE host and mount a host log directory (`-v /var/log/doris-mcp-server:/app/logs`).
+
+## systemd service deployment
+
+Ready-to-use templates live under `deploy/systemd/`:
+
+- `deploy/systemd/doris-mcp-server.service` — hardened unit file;
+- `deploy/systemd/doris-mcp-server.env.example` — environment and token template;
+- `deploy/systemd/doris-mcp-server.logrotate` — optional OS `logrotate` rule;
+- `deploy/systemd/doris-readonly-grants.sql` — least-privilege Doris grants.
+
+### Service user and working directory
+
+Create a dedicated unprivileged system user and directories:
+
+```bash
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin doris-mcp
+sudo install -d -o doris-mcp -g doris-mcp -m 0750 /var/lib/doris-mcp-server /var/log/doris-mcp-server
+sudo install -d -o root -g doris-mcp -m 0750 /etc/doris-mcp-server
+```
+
+By default, `doris-mcp-server` creates `logs/` inside its `WorkingDirectory`.
+The reference unit sets `WorkingDirectory=/var/lib/doris-mcp-server` together
+with `StateDirectory=doris-mcp-server`, `LogsDirectory=doris-mcp-server`, and
+`LOG_FILE_PATH=/var/log/doris-mcp-server/doris-mcp-server.log` so runtime state
+stays in `/var/lib/doris-mcp-server` and all server and audit logs go cleanly
+to `/var/log/doris-mcp-server/`.
+
+### Environment, token, and Doris grants
+
+1. Provision a read-only Doris user using `deploy/systemd/doris-readonly-grants.sql`.
+2. Generate high-entropy secrets:
+
+```bash
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+3. Copy `deploy/systemd/doris-mcp-server.env.example` to
+   `/etc/doris-mcp-server/doris-mcp-server.env` (`chmod 0640`, `chown root:doris-mcp`),
+   and populate `DORIS_HOST`, `DORIS_PASSWORD`, `TOKEN_ADMIN` (with
+   `ENABLE_TOKEN_AUTH=true`), and `MCP_STATE_HANDLE_SECRET`.
+4. Install and start the service:
+
+```bash
+sudo cp deploy/systemd/doris-mcp-server.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now doris-mcp-server
+```
+
+### Log rotation
+
+`doris-mcp-server` rotates log files automatically using `RotatingFileHandler`
+(`LOG_MAX_FILE_SIZE=10485760`, `LOG_BACKUP_COUNT=5`) and prunes aged files
+through `LogCleanupManager` (`ENABLE_LOG_CLEANUP=true`, `LOG_MAX_AGE_DAYS=30`).
+If your host standardizes on `logrotate`, install
+`deploy/systemd/doris-mcp-server.logrotate` to `/etc/logrotate.d/doris-mcp-server`;
+it uses `copytruncate` so open file descriptors remain valid without restarting
+the service.
+
+### Health checks (`/live` and `/ready`)
+
+Use the two probes for different purposes:
+
+```bash
+# Process/protocol liveness (200 when the HTTP listener is up)
+curl --fail --silent --show-error http://127.0.0.1:3000/live
+
+# Doris-backed readiness (verifies FE connectivity before routing traffic)
+curl --fail --silent --show-error http://127.0.0.1:3000/ready
+```
+
+Verify both endpoints after `systemctl start doris-mcp-server` and wire
+`/ready` into external readiness checks or load-balancer health probes.
+
 ## Reverse proxy and TLS
 
 When traffic leaves the machine:
