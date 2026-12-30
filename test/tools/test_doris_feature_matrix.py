@@ -586,6 +586,20 @@ def test_apache_evidence_rejects_distribution_comments_with_registered_alias(
         PatchCertificationEvidence.model_validate(payload)
 
 
+def test_release_build_evidence_requires_matching_fe_and_be_versions() -> None:
+    payload = _certification_evidence("4.1.5").model_dump(mode="python")
+    payload["certification_id"] = "doris_4_1_5_linux_amd64"
+    payload["master_fe_version_comment"] = (
+        "Doris version doris-4.1.5-release-917b20be838 (Cloud Mode)"
+    )
+    payload["backend_version_comments"] = ("doris-4.1.5-release-917b20be838",)
+    assert PatchCertificationEvidence.model_validate(payload).version == "4.1.5"
+
+    payload["backend_version_comments"] = ("doris-4.1.4-release-917b20be838",)
+    with pytest.raises(ValidationError, match="Doris core version 4.1.5"):
+        PatchCertificationEvidence.model_validate(payload)
+
+
 def test_patch_evidence_rejects_incomplete_host_or_component_proof() -> None:
     evidence = _certification_evidence()
     payload = evidence.model_dump(mode="python")
