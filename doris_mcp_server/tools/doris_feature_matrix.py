@@ -1001,7 +1001,7 @@ def _certification_comment_matches(
         (?:\s*,?\s*version)?
         (?:\s+{escaped_brand}-|\s*-\s*|\s+)
         {escaped_core}
-        (?:-(?:rc\d+|alpha\d*|beta\d*))?
+        (?:-(?:release|rc\d+|alpha\d*|beta\d*))?
         (?:-[0-9a-f]{{7,40}})?
         (?=\s|\(|,|$)
         """,
