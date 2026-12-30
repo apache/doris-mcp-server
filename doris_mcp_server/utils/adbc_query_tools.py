@@ -68,6 +68,27 @@ def _convert_numpy_types(obj: Any) -> Any:
         return obj
 
 
+def _unique_column_names(names: list[str]) -> list[str]:
+    """Give repeated labels distinct row keys without taking a later alias."""
+    reserved = set(names)
+    next_suffix: dict[str, int] = {}
+    result: list[str] = []
+    for name in names:
+        if name not in next_suffix:
+            result.append(name)
+            next_suffix[name] = 2
+            continue
+
+        suffix = next_suffix[name]
+        while f"{name}_{suffix}" in reserved:
+            suffix += 1
+        alias = f"{name}_{suffix}"
+        result.append(alias)
+        reserved.add(alias)
+        next_suffix[name] = suffix + 1
+    return result
+
+
 class DorisADBCQueryTools:
     """ADBC Query Tools for high-performance data transfer using Arrow Flight SQL"""
 
@@ -585,7 +606,9 @@ class DorisADBCQueryTools:
         try:
             cursor.execute(sql)
             description = cursor.description or []
-            column_names = [str(column[0]) for column in description]
+            column_names = _unique_column_names(
+                [str(column[0]) for column in description]
+            )
             column_types = [str(column[1]) for column in description]
 
             while not truncated:
