@@ -27,6 +27,9 @@ under **Unreleased** until a new version is selected and published.
 
 ### Added
 
+- Added unit checks for each built-in child and a separate Doris 4.1.5 CI job
+  checking SQL and HTTP contracts and 11 children over stdio and HTTP.
+
 - Added an explicit Dify 1.16.1 compatibility profile for MCP `2025-06-18`
   through the default-off `/mcp/legacy` endpoint, with initialize, stateless
   tool-discovery, and tool-call regression coverage.
@@ -69,6 +72,8 @@ under **Unreleased** until a new version is selected and published.
 
 ### Fixed
 
+- Resolved query Profile trace IDs while the originating SQL session is
+  still open, both during capability detection and when profiling SQL.
 - Fixed `doris_semantic` discovery when Ossie and MetricFlow are both
   enabled. The manifest now reports shared MetricFlow call-time checks
   once per tool and retains individual probe IDs within the 16 KiB limit.

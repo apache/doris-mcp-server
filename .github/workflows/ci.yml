@@ -96,6 +96,56 @@ jobs:
           uv run python test/deployment/check_coverage_domains.py \
             "$RUNNER_TEMP/coverage.json"
 
+  doris:
+    name: Doris 4.1.5 / single node
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      doris:
+        image: apache/doris:all-in-one-4.1.5@sha256:7c9c0348659d3229c667246926bb8cc72d0593cef9945126c5cf8fda92fcebab
+        ports:
+          - "127.0.0.1::9030"
+          - "127.0.0.1::8030"
+          - "127.0.0.1::8040"
+        env:
+          FE_HEAP: 1024m
+          BE_HEAP: 512m
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install uv
+        run: >-
+          python -m pip install --disable-pip-version-check --no-deps
+          uv==0.9.0
+      - name: Sync development environment
+        run: uv sync --frozen --group dev
+      - name: Run Doris contracts and MCP tests over stdio and HTTP
+        env:
+          DORIS_CI_PORT: ${{ job.services.doris.ports[9030] }}
+          DORIS_REAL_FE_HTTP_HOST: 127.0.0.1
+          DORIS_REAL_FE_HTTP_PORT: ${{ job.services.doris.ports[8030] }}
+          DORIS_REAL_BE_HOSTS: 127.0.0.1
+          DORIS_REAL_BE_WEBSERVER_PORT: ${{ job.services.doris.ports[8040] }}
+        run: |
+          : "${DORIS_CI_PORT:?Missing Doris service port}"
+          : "${DORIS_REAL_FE_HTTP_PORT:?Missing FE HTTP port}"
+          : "${DORIS_REAL_BE_WEBSERVER_PORT:?Missing BE HTTP port}"
+          uv run pytest -v -s -W error --no-cov --tb=short --durations=0 --durations-min=0 \
+            --junitxml="$RUNNER_TEMP/doris.xml" -o junit_duration_report=call \
+            test/integration/test_doris_single_node.py
+      - name: Publish timings
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/doris.xml" ]; then
+            python test/deployment/doris_timings.py "$RUNNER_TEMP/doris.xml" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
   package:
     name: Build and wheel smoke
     runs-on: ubuntu-latest

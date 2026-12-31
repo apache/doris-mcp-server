@@ -933,6 +933,7 @@ async def test_profile_api_probe_uses_an_owned_profiled_query(
         async def get_first_available(self, **kwargs: Any) -> DorisHTTPResponse:
             calls.append(kwargs)
             if "/trace_id/" in kwargs["path"]:
+                assert getattr(connection, "is_healthy", True)
                 body = b'{"code":0,"data":"query/id"}'
             else:
                 body = b'{"code":0,"data":"profile"}'

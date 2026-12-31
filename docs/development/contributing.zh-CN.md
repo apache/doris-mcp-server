@@ -167,6 +167,16 @@ CI 必须通过：
 2. **Tests：**Warnings-as-errors 全量测试与 Coverage Domain。
 3. **Build and wheel smoke：**sdist/wheel 与 Clean Install。
 4. **MCP 2026-07-28 conformance：**官方 Stateless Scenario。
+5. **Doris 4.1.5** 任务使用一个临时容器，直连检查 SQL 和 HTTP 接口，再通过
+   stdio 和 HTTP 分别调用 11 个子工具。Actions 摘要列出每个工具的用例耗时，
+   单独计算准备数据和启动 MCP 的时间。
+
+本地运行时使用免密 root 的一次性单节点容器。将 `DORIS_CI_PORT`、
+`DORIS_REAL_FE_HTTP_PORT` 和 `DORIS_REAL_BE_WEBSERVER_PORT` 分别设为
+9030、8030、8040 映射到本机的端口，将 `DORIS_REAL_FE_HTTP_HOST` 和
+`DORIS_REAL_BE_HOSTS` 设为 `127.0.0.1`，再运行
+`uv run pytest -v -W error --no-cov --durations=0 test/integration/test_doris_single_node.py`。
+只有准备和清理数据时使用 root。MCP 使用仅有测试表和视图 SELECT 权限的临时账号。
 
 影响 Doris Execution 的变更应在 PR 中增加真实集群证据，但不能暴露 Credential 或
 Private Endpoint。
