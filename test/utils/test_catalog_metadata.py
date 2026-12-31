@@ -27,6 +27,7 @@ from doris_mcp_server.utils.catalog_metadata import (
     CatalogMetadataFailure,
     DorisCatalogMetadataReader,
 )
+from test.table_size_contract import TABLE_SIZE_SQL
 
 
 class _ConnectionManager:
@@ -258,6 +259,9 @@ async def test_table_size_returns_optional_partition_statistics() -> None:
         include_partitions=True,
     )
 
+    sql, bindings = manager.calls[0]
+    assert " ".join(sql.split()) == TABLE_SIZE_SQL
+    assert bindings == ("analytics", "orders")
     assert result["result"]["total_size_bytes"] == 220
     assert result["result"]["partitions"] == [
         {

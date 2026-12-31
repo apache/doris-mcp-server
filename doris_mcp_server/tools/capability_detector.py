@@ -962,6 +962,18 @@ class DorisCapabilityDetector:
         try:
             route = self.route_identity(auth_context)
             session_id = f"capability-profile:{route.fingerprint[:16]}"
+            config_resolver = getattr(
+                self._connection_manager,
+                "get_database_config_for_auth_context",
+                None,
+            )
+            db_config = (
+                config_resolver(auth_context)
+                if callable(config_resolver)
+                else database_config_for_request(self._connection_manager)
+            )
+            client = DorisHTTPClient.from_database_config(db_config)
+            hosts = configured_fe_http_hosts(db_config)
             async with (
                 self._connection_manager.get_connection_context_for_auth_context(
                     session_id,
@@ -988,26 +1000,15 @@ class DorisCapabilityDetector:
                         max_rows=1,
                         max_bytes=1024,
                     )
+                    # Doris drops the trace ID mapping when the SQL session closes.
+                    query_id = await self._resolve_profile_probe_query_id(
+                        client,
+                        hosts=hosts,
+                        port=db_config.fe_http_port,
+                        trace_id=trace_id,
+                    )
                 finally:
                     connection.is_healthy = False
-            config_resolver = getattr(
-                self._connection_manager,
-                "get_database_config_for_auth_context",
-                None,
-            )
-            db_config = (
-                config_resolver(auth_context)
-                if callable(config_resolver)
-                else database_config_for_request(self._connection_manager)
-            )
-            client = DorisHTTPClient.from_database_config(db_config)
-            hosts = configured_fe_http_hosts(db_config)
-            query_id = await self._resolve_profile_probe_query_id(
-                client,
-                hosts=hosts,
-                port=db_config.fe_http_port,
-                trace_id=trace_id,
-            )
             if query_id is None:
                 return CapabilityProbeEvidence(
                     probe_id="query_profile_api_readable",

@@ -180,6 +180,18 @@ CI must pass:
 2. **Tests:** full warnings-as-errors suite and coverage domains.
 3. **Build and wheel smoke:** sdist/wheel plus clean installation.
 4. **MCP 2026-07-28 conformance:** official stateless scenario.
+5. **Doris 4.1.5** runs direct SQL and HTTP checks and exercises 11 children
+   over both stdio and HTTP in one disposable container. The Actions summary
+   lists test times separately from fixture and transport startup.
+
+For a local run, use a disposable single-node container with a passwordless
+root account. Set `DORIS_CI_PORT`, `DORIS_REAL_FE_HTTP_PORT` and
+`DORIS_REAL_BE_WEBSERVER_PORT` to the localhost ports mapped to 9030, 8030
+and 8040. Set `DORIS_REAL_FE_HTTP_HOST` and `DORIS_REAL_BE_HOSTS` to
+`127.0.0.1`. Run
+`uv run pytest -v -W error --no-cov --durations=0 test/integration/test_doris_single_node.py`.
+Only the bootstrap fixture creates and drops the database and user. The MCP
+clients use a temporary account with SELECT grants on the test table and views.
 
 For changes that affect Doris execution, add real-cluster evidence in the PR
 without exposing credentials or private endpoints.

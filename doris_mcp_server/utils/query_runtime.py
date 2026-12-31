@@ -433,7 +433,7 @@ class DorisQueryRuntime:
             ReadOnlySQLGuard.validate_parameters(statement.sql, None)
             limits = self._resolve_limits(max_rows=1, timeout_ms=None)
             trace_id = str(uuid.uuid4())
-            query_result = await self._execute_profiled_statement(
+            query_result, resolved_query_id = await self._execute_profiled_statement(
                 statement.sql,
                 trace_id=trace_id,
                 database=database,
@@ -444,7 +444,6 @@ class DorisQueryRuntime:
                 "execution_time_seconds": query_result.execution_time,
                 "truncated": bool(query_result.metadata.get("truncated")),
             }
-            resolved_query_id = await self._wait_for_query_id(trace_id)
             if resolved_query_id is None:
                 return _diagnostic_result(
                     {
@@ -1014,7 +1013,7 @@ class DorisQueryRuntime:
         trace_id: str,
         database: str | None,
         limits: ResultLimits,
-    ) -> QueryResult:
+    ) -> tuple[QueryResult, str | None]:
         context_statements = _context_statements(None, database)
         auth_context = get_current_auth_context()
         session_id = f"{self._session_prefix}_profile"
@@ -1045,12 +1044,14 @@ class DorisQueryRuntime:
                             mask_result=False,
                             internal_session_control=True,
                         )
-                        return await connection.execute(
+                        result = await connection.execute(
                             sql,
                             auth_context=auth_context,
                             max_rows=limits.max_rows,
                             max_bytes=limits.max_bytes,
                         )
+                        # The FE can only resolve this trace while the session is open.
+                        return result, await self._wait_for_query_id(trace_id)
                     finally:
                         connection.is_healthy = False
         except TimeoutError as exc:

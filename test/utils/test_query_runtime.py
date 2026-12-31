@@ -385,7 +385,13 @@ async def test_profiled_query_discards_connection_with_session_state() -> None:
     runtime, manager, _ = _runtime()
     limits = runtime._resolve_limits(max_rows=1, timeout_ms=1000)
 
-    await runtime._execute_profiled_statement(
+    async def resolve(trace_id: str) -> str:
+        assert trace_id == "trace_1"
+        assert getattr(manager.connection, "is_healthy", True)
+        return "query_1"
+
+    runtime._wait_for_query_id = resolve  # type: ignore[method-assign]
+    _, query_id = await runtime._execute_profiled_statement(
         "SELECT 1",
         trace_id="trace_1",
         database=None,
@@ -397,6 +403,7 @@ async def test_profiled_query_discards_connection_with_session_state() -> None:
         "SET enable_profile=true",
         "SELECT 1",
     ]
+    assert query_id == "query_1"
     assert manager.connection.is_healthy is False
 
 
