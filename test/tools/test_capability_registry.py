@@ -34,6 +34,7 @@ from doris_mcp_server.tools.capability_detector import (
     CapabilityProbeStatus,
     CapabilityRouteChangedError,
     DorisCapabilitySnapshot,
+    _semantic_adapter_evidence_probes,
 )
 from doris_mcp_server.tools.capability_registry import (
     CapabilityEvaluator,
@@ -43,7 +44,10 @@ from doris_mcp_server.tools.capability_registry import (
 )
 from doris_mcp_server.tools.domain_catalog import DORIS_DOMAIN_CATALOG
 from doris_mcp_server.tools.domain_manifest import DomainManifestService
-from doris_mcp_server.tools.domain_models import AvailabilityStatus
+from doris_mcp_server.tools.domain_models import (
+    MAX_DOMAIN_MANIFEST_BYTES,
+    AvailabilityStatus,
+)
 from doris_mcp_server.tools.doris_feature_matrix import (
     DORIS_FEATURE_MATRIX,
     DorisClusterVersionVector,
@@ -993,6 +997,63 @@ def _registry(
             bound_handlers=bound,  # type: ignore[arg-type]
         ),
         clock=clock,
+    )
+
+
+@pytest.mark.asyncio
+async def test_semantic_manifest_with_both_providers_fits_budget() -> None:
+    domain = DORIS_DOMAIN_CATALOG.resolve_domain("doris_semantic")
+    bound = _BoundHandlers(
+        *(f"{domain.name}.{child.name}" for child in domain.children)
+    )
+    clock = _MutableClock()
+    detector = _FakeDetector(
+        clock,
+        probes={**_query_probes(), **_semantic_adapter_evidence_probes()},
+    )
+    providers = CapabilityProviderRegistry(
+        {
+            name: CapabilityProviderEvidence(
+                provider_id=name,
+                status=CapabilityProbeStatus.SUPPORTED,
+                reason_code="PROVIDER_CONFIGURED",
+            )
+            for name in ("ossie_provider", "metricflow_provider")
+        }
+    )
+    registry = CapabilityRegistry(
+        detector=detector,  # type: ignore[arg-type]
+        provider_registry=providers,
+        evaluator=CapabilityEvaluator(
+            matrix=DORIS_FEATURE_MATRIX,
+            bound_handlers=bound,  # type: ignore[arg-type]
+        ),
+        clock=clock,
+    )
+    service = DomainManifestService(availability_provider=registry, clock=clock)
+
+    manifest = await service.discover(domain, None)
+
+    assert len(manifest.children) == 12
+    assert all(child.availability.callable for child in manifest.children)
+    assert len(manifest.to_canonical_json().encode()) <= MAX_DOMAIN_MANIFEST_BYTES
+    execute = next(
+        child.availability
+        for child in manifest.children
+        if child.name == "execute_metricflow_query"
+    )
+    assert execute.status is AvailabilityStatus.DEGRADED
+    assert "metricflow_provider_protocol_ready" in execute.evidence_sources
+    assert "metricflow_compile_ready" in execute.evidence_sources
+    assert execute.limitations == ("MetricFlow checks run at call time.",)
+
+    clock.now += timedelta(seconds=11)
+    detector.fail_base = True
+    stale = await service.discover(domain, None)
+    assert len(stale.to_canonical_json().encode()) <= MAX_DOMAIN_MANIFEST_BYTES
+    assert all(
+        "The capability snapshot is stale." in child.availability.limitations
+        for child in stale.children
     )
 
 
