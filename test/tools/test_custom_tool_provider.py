@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from importlib import metadata
 from unittest.mock import AsyncMock, Mock
@@ -27,11 +28,12 @@ import pytest
 from mcp.types import Tool
 
 from doris_mcp_server import __version__
+from doris_mcp_server.auth.operation_policy import OperationAuthorizationError
 from doris_mcp_server.protocol import (
     create_doris_mcp_server,
     create_transport_security,
 )
-from doris_mcp_server.tools.domain_dispatcher import ToolNotFoundError
+from doris_mcp_server.tools.domain_dispatcher import ToolExposureMode
 from doris_mcp_server.tools.doris_feature_matrix import (
     EXPECTED_DOMAIN_CHILDREN,
 )
@@ -107,7 +109,7 @@ class RecordingProvider:
 
 
 @pytest.mark.asyncio
-async def test_provider_lifecycle_is_managed_without_hidden_public_dispatch():
+async def test_provider_lifecycle_exposes_and_dispatches_in_hierarchical_mode():
     provider = RecordingProvider()
     manager = DorisToolsManager(
         _connection_manager(),
@@ -118,18 +120,43 @@ async def test_provider_lifecycle_is_managed_without_hidden_public_dispatch():
 
     await manager.start()
     listed = await manager.list_tools()
-    with pytest.raises(ToolNotFoundError):
-        await manager.call_tool(
-            "lookup_business_order",
-            {"order_id": "order-42"},
-        )
+    payload = await manager.call_tool(
+        "lookup_business_order",
+        {"order_id": "order-42"},
+    )
     await manager.close()
 
-    assert {tool.name for tool in listed} == set(EXPECTED_DOMAIN_CHILDREN)
-    assert "lookup_business_order" not in {tool.name for tool in listed}
-    provider.handler.assert_not_awaited()
+    assert {tool.name for tool in listed} == (
+        set(EXPECTED_DOMAIN_CHILDREN) | {"lookup_business_order"}
+    )
+    assert json.loads(payload) == {"ok": True, "source": "business-api"}
+    provider.handler.assert_awaited_once_with({"order_id": "order-42"})
     provider.start.assert_awaited_once_with()
     provider.close.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_provider_exposes_and_dispatches_in_flat_mode():
+    provider = RecordingProvider()
+    manager = DorisToolsManager(
+        _connection_manager(),
+        tool_providers=[provider],
+        tool_exposure_mode=ToolExposureMode.FLAT,
+    )
+    manager.query_executor.start = AsyncMock()
+    manager.query_executor.close = AsyncMock()
+
+    await manager.start()
+    listed = await manager.list_tools()
+    payload = await manager.call_tool(
+        "lookup_business_order",
+        {"order_id": "order-99"},
+    )
+    await manager.close()
+
+    assert "lookup_business_order" in {tool.name for tool in listed}
+    assert json.loads(payload) == {"ok": True, "source": "business-api"}
+    provider.handler.assert_awaited_once_with({"order_id": "order-99"})
 
 
 @pytest.mark.asyncio
@@ -156,7 +183,7 @@ async def test_provider_start_failure_rolls_back_started_providers():
 
 
 @pytest.mark.asyncio
-async def test_custom_tool_cannot_bypass_formal_dispatch_for_any_principal():
+async def test_custom_tool_enforces_rate_limit_per_principal():
     provider = RecordingProvider(
         rate_limit=ToolRateLimit(
             max_calls=1,
@@ -169,11 +196,22 @@ async def test_custom_tool_cannot_bypass_formal_dispatch_for_any_principal():
         tool_providers=[provider],
     )
 
-    with pytest.raises(ToolNotFoundError):
+    first = json.loads(
         await manager.call_tool(
             "lookup_business_order",
             {"order_id": "first"},
         )
+    )
+    second = json.loads(
+        await manager.call_tool(
+            "lookup_business_order",
+            {"order_id": "second"},
+        )
+    )
+
+    assert first == {"ok": True, "source": "business-api"}
+    assert second["error_code"] == "TOOL_RATE_LIMITED"
+    assert second["retry_after_seconds"] >= 1
 
     context_token = set_current_auth_context(
         AuthContext(
@@ -183,15 +221,46 @@ async def test_custom_tool_cannot_bypass_formal_dispatch_for_any_principal():
         )
     )
     try:
-        with pytest.raises(ToolNotFoundError):
+        third = json.loads(
             await manager.call_tool(
                 "lookup_business_order",
                 {"order_id": "third"},
             )
+        )
     finally:
         reset_auth_context(context_token)
 
-    assert provider.handler.await_count == 0
+    assert third == {"ok": True, "source": "business-api"}
+    assert provider.handler.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auth_method", ["external_oauth", "doris_oauth"])
+async def test_custom_tool_fails_closed_for_oauth_deployments(auth_method):
+    provider = RecordingProvider()
+    manager = DorisToolsManager(
+        _connection_manager(),
+        tool_providers=[provider],
+    )
+    context_token = set_current_auth_context(
+        AuthContext(
+            auth_method=auth_method,
+            user_id="oauth-user",
+            oauth_scopes=["tool:list", "tool:call:lookup_business_order"],
+        )
+    )
+    try:
+        listed = await manager.list_tools()
+        assert "lookup_business_order" not in {tool.name for tool in listed}
+        with pytest.raises(OperationAuthorizationError):
+            await manager.call_tool(
+                "lookup_business_order",
+                {"order_id": "blocked"},
+            )
+    finally:
+        reset_auth_context(context_token)
+
+    provider.handler.assert_not_awaited()
 
 
 def test_custom_tool_cannot_shadow_a_builtin_tool():
@@ -358,7 +427,7 @@ def _modern_headers(method: str, *, name: str | None = None) -> dict[str, str]:
 
 
 @pytest.mark.asyncio
-async def test_custom_tool_does_not_bypass_real_http_domain_discovery():
+async def test_custom_tool_is_exposed_and_callable_over_real_http():
     provider = RecordingProvider()
     manager = DorisToolsManager(
         _connection_manager(),
@@ -411,15 +480,35 @@ async def test_custom_tool_does_not_bypass_real_http_domain_discovery():
                 name="doris_catalog",
             ),
         )
+        invoked = await client.post(
+            "/mcp",
+            json=_modern_request(
+                3,
+                "tools/call",
+                name="lookup_business_order",
+                arguments={"order_id": "order-7"},
+            ),
+            headers=_modern_headers(
+                "tools/call",
+                name="lookup_business_order",
+            ),
+        )
 
     assert listed.status_code == 200
     listed_tools = {
         tool["name"]: tool for tool in listed.json()["result"]["tools"]
     }
-    assert set(listed_tools) == set(EXPECTED_DOMAIN_CHILDREN)
-    assert "lookup_business_order" not in listed_tools
+    assert set(listed_tools) == (
+        set(EXPECTED_DOMAIN_CHILDREN) | {"lookup_business_order"}
+    )
     assert discovered.status_code == 200
     structured = discovered.json()["result"]["structuredContent"]
     assert structured["mode"] == "manifest"
     assert structured["domain"] == "doris_catalog"
-    provider.handler.assert_not_awaited()
+    assert invoked.status_code == 200
+    assert invoked.json()["result"]["isError"] is False
+    assert invoked.json()["result"]["structuredContent"] == {
+        "ok": True,
+        "source": "business-api",
+    }
+    provider.handler.assert_awaited_once_with({"order_id": "order-7"})
