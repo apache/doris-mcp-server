@@ -19,6 +19,8 @@ Apache Doris MCP Tools Manager
 Responsible for tool registration, management, scheduling and routing, does not contain specific business logic implementation
 """
 
+import json
+import math
 import secrets
 from collections.abc import Iterable
 from datetime import datetime
@@ -70,7 +72,7 @@ from .pipeline_handlers import PipelineToolHandlersMixin
 from .query_handlers import QueryToolHandlersMixin
 from .search_handlers import SearchToolHandlersMixin
 from .semantic_handlers import SemanticToolHandlersMixin
-from .tool_provider import CustomToolProvider, ToolProviderRuntime
+from .tool_provider import CustomTool, CustomToolProvider, ToolProviderRuntime
 from .tool_registry import ToolRegistryError
 
 logger = get_logger(__name__)
@@ -285,24 +287,93 @@ class DorisToolsManager(
             | set(self._domain_dispatcher.formal_flat_names)
             | set(CURRENT_FLAT_TOOL_NAMES)
         )
-        custom_names: set[str] = set()
-        for _, custom_tool in self._tool_provider_runtime.custom_tools():
+        custom_by_name: dict[str, tuple[str, CustomTool]] = {}
+        for provider_name, custom_tool in self._tool_provider_runtime.custom_tools():
             name = custom_tool.tool.name
-            if name in reserved or name in custom_names:
+            if name in reserved or name in custom_by_name:
                 raise ToolRegistryError(f"Duplicate tool definition: {name}")
-            custom_names.add(name)
+            custom_by_name[name] = (provider_name, custom_tool)
+        self._custom_tools_by_name = custom_by_name
+
+    @staticmethod
+    def _custom_tools_allowed(auth_context: Any | None) -> bool:
+        """Fail closed for external OAuth and Doris-backed OAuth deployments."""
+        if auth_context is None:
+            return True
+        return getattr(auth_context, "auth_method", None) not in {
+            "external_oauth",
+            "doris_oauth",
+        }
+
+    async def _call_custom_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        auth_context: Any | None,
+    ) -> str:
+        """Authorize, rate-limit, audit, and dispatch a custom provider tool."""
+        provider_name, custom_tool = self._custom_tools_by_name[name]
+        authorize_operation(auth_context, f"tool:{name}")
+        if custom_tool.rate_limit is not None:
+            retry_after = await self._tool_provider_runtime.retry_after(
+                tool_name=name,
+                auth_context=auth_context,
+                limit=custom_tool.rate_limit,
+            )
+            if retry_after is not None:
+                retry_after_seconds = max(1, math.ceil(retry_after))
+                get_audit_logger().info(
+                    "event=mcp.tool.call.%s tool=%s category=custom_provider "
+                    "provider=%s risk=%s status=rate_limited argument_names=%s",
+                    name,
+                    name,
+                    provider_name,
+                    custom_tool.risk,
+                    ",".join(sorted(arguments)),
+                )
+                return json.dumps(
+                    {
+                        "error": "Tool rate limit exceeded",
+                        "error_code": "TOOL_RATE_LIMITED",
+                        "retry_after_seconds": retry_after_seconds,
+                    },
+                    ensure_ascii=False,
+                )
+
+        result = await custom_tool.handler(dict(arguments))
+        get_audit_logger().info(
+            "event=mcp.tool.call.%s tool=%s category=custom_provider "
+            "provider=%s risk=%s status=success argument_names=%s",
+            name,
+            name,
+            provider_name,
+            custom_tool.risk,
+            ",".join(sorted(arguments)),
+        )
+        return json.dumps(result, ensure_ascii=False, default=str)
 
     async def list_tools(self) -> list[Tool]:
-        """List either eight domains or 47 formal flat children."""
+        """List built-in domain or flat tools plus allowed custom provider tools."""
+        auth_context = get_current_auth_context()
         if self._tool_exposure_mode is ToolExposureMode.HIERARCHICAL:
-            return await super().list_tools()
-        return await self._domain_dispatcher.list_flat_tools(
-            get_current_auth_context()
-        )
+            tools = list(await super().list_tools())
+        else:
+            tools = list(
+                await self._domain_dispatcher.list_flat_tools(auth_context)
+            )
+        if self._custom_tools_allowed(auth_context):
+            custom_tools = getattr(self, "_custom_tools_by_name", {})
+            tools.extend(
+                custom_tool.tool
+                for _, custom_tool in custom_tools.values()
+            )
+        return tools
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> str:
-        """Call only a registered domain or formal flat child by exact name."""
+        """Call a registered custom tool, domain, or formal flat child by exact name."""
         auth_context = get_current_auth_context()
+        if name in getattr(self, "_custom_tools_by_name", {}):
+            return await self._call_custom_tool(name, arguments, auth_context)
         if self._tool_exposure_mode is ToolExposureMode.HIERARCHICAL:
             if not self.domain_manifest_service.handles(name):
                 raise ToolNotFoundError(name)
